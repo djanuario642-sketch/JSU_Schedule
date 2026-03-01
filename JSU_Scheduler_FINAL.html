@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>University Scheduler - Conflict Prevention Edition</title>
+    
+    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    
+    <style>
+        :root { --primary: #2c3e50; --accent: #3498db; --bg: #f4f7f6; --success: #27ae60; --warning: #e74c3c; }
+        body { font-family: 'Segoe UI', sans-serif; margin: 20px; background-color: var(--bg); color: #333; }
+        .container { max-width: 1200px; margin: auto; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 5px 25px rgba(0,0,0,0.1); }
+        
+        /* Form Section */
+        .input-section { background: #f8f9fa; padding: 20px; border-radius: 8px; margin-bottom: 25px; border: 1px solid #ddd; }
+        .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 15px; }
+        .input-group { display: flex; flex-direction: column; gap: 3px; }
+        label { font-size: 0.7rem; font-weight: bold; color: #666; text-transform: uppercase; }
+        input, select { padding: 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 0.85rem; }
+        select[multiple] { height: 80px; }
+        
+        .btn { padding: 10px 15px; border: none; border-radius: 4px; font-weight: bold; cursor: pointer; color: white; transition: 0.2s; }
+        .btn-add { background: var(--success); }
+        .btn-update { background: var(--accent); display: none; }
+
+        /* Snapshot Containers */
+        #listSnapshotArea, #gridSnapshotArea { background: white; padding: 15px; border-radius: 8px; border: 1px solid #eee; margin-bottom: 30px; }
+        
+        /* Table Layout */
+        .list-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+        .list-table th { background: #eee; padding: 12px; text-align: left; border-bottom: 2px solid #ddd; }
+        .list-table td { padding: 12px; border-bottom: 1px solid #eee; }
+        
+        /* Grid Layout */
+        .calendar-title { text-align: center; background: var(--primary); color: white; margin: 0; padding: 15px; border-radius: 8px 8px 0 0; }
+        .grid-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+        .grid-table th { background: #ecf0f1; padding: 12px; border: 1px solid #bdc3c7; font-size: 0.8rem; }
+        .grid-table td { border: 1px solid #ddd; height: 110px; text-align: center; padding: 8px; vertical-align: top; }
+        .time-col { background: #f9f9f9; font-weight: bold; width: 100px; font-size: 0.75rem; vertical-align: middle !important; }
+
+        /* Visual Blocks */
+        .class-entry { background: #e8f6f3; border: 1px solid #27ae60; border-radius: 4px; padding: 8px; font-size: 0.75rem; margin-bottom: 5px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+        .program-tag { font-weight: 800; color: #e67e22; font-size: 0.65rem; background: #fff3e0; padding: 2px 4px; border-radius: 2px; }
+        .initials-badge { background: #2c3e50; color: white; border-radius: 10px; padding: 2px 8px; font-size: 0.65rem; font-weight: bold; margin-top: 8px; display: inline-block; }
+
+        .lunch-break { background: #eee; color: #999; font-weight: bold; vertical-align: middle !important; letter-spacing: 2px; }
+        .static-cell { background: #fef9e7; font-size: 0.7rem; font-weight: bold; color: #9a7d0a; vertical-align: middle !important; }
+
+        .export-btns { display: flex; gap: 10px; justify-content: center; margin-top: 20px; flex-wrap: wrap; }
+        .status-msg { font-size: 0.8rem; color: var(--success); font-weight: bold; margin-left: 10px; display: none; }
+    </style>
+</head>
+<body onload="loadFromStorage()">
+
+<div class="container">
+    <h2>Academic Scheduler <span id="saveStatus" class="status-msg">✓ Auto-Saved</span></h2>
+    
+    <div class="input-section">
+        <input type="hidden" id="edit-id">
+        <div class="form-grid">
+            <div class="input-group"><label>Class Name</label><input type="text" id="className"></div>
+            <div class="input-group"><label>Lecturer Name</label><input type="text" id="lecturer"></div>
+            <div class="input-group">
+                <label>Program(s)</label>
+                <select id="program" multiple>
+                    <option value="FP">FP</option><option value="GS">GS</option>
+                    <option value="SLS 1">SLS 1</option><option value="SLS 2">SLS 2</option><option value="SLS 3">SLS 3</option>
+                    <option value="SEB 1">SEB 1</option><option value="SEB 2">SEB 2</option><option value="SEB 3">SEB 3</option>
+                    <option value="SAUP 1">SAUP 1</option><option value="SAUP 2">SAUP 2</option><option value="SAUP 3">SAUP 3</option>
+                </select>
+            </div>
+            <div class="input-group"><label>Room</label><input type="text" id="room"></div>
+            <div class="input-group"><label>Day 1</label><select id="day1"><option>Monday</option><option>Tuesday</option><option>Wednesday</option><option>Thursday</option></select></div>
+            <div class="input-group"><label>Day 2</label><select id="day2"><option value="None">None</option><option>Monday</option><option>Tuesday</option><option>Wednesday</option><option>Thursday</option></select></div>
+            <div class="input-group"><label>Time Slot</label>
+                <select id="timeSlot">
+                    <option value="08:00-10:00">08:00 – 10:00</option><option value="10:00-12:00">10:00 – 12:00</option>
+                    <option value="13:00-15:00">13:00 – 15:00</option><option value="15:00-17:00">15:00 – 17:00</option>
+                </select>
+            </div>
+            <div class="input-group" style="justify-content: flex-end;">
+                <button id="add-btn" class="btn btn-add" onclick="saveClass()">Add Class</button>
+                <button id="update-btn" class="btn btn-update" onclick="saveClass()">Update Class</button>
+                <button id="cancel-btn" class="btn" style="background:#95a5a6; display:none; margin-top:5px;" onclick="clearInputs()">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="listSnapshotArea">
+        <h3>Class Detail List</h3>
+        <table class="list-table" id="listTable">
+            <thead>
+                <tr><th>Class</th><th>Lecturer</th><th>Initials</th><th>Programs</th><th>Room</th><th>Days</th><th>Time</th><th class="no-snapshot">Actions</th></tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
+    <div id="gridSnapshotArea">
+        <h3 class="calendar-title">JSU Sem 1-2026 Weekly Schedule</h3>
+        <table class="grid-table" id="calendarGrid">
+            <thead>
+                <tr><th class="time-col">Time</th><th>Monday</th><th>Tuesday</th><th>Wednesday</th><th>Thursday</th><th>Friday</th></tr>
+            </thead>
+            <tbody>
+                <tr><td class="time-col">08:00-10:00</td><td id="Monday-08:00-10:00"></td><td id="Tuesday-08:00-10:00"></td><td id="Wednesday-08:00-10:00"></td><td id="Thursday-08:00-10:00"></td><td rowspan="2" class="static-cell">COMMUNITY SERVICE<br>& EXTRACURRICULAR</td></tr>
+                <tr><td class="time-col">10:00-12:00</td><td id="Monday-10:00-12:00"></td><td id="Tuesday-10:00-12:00"></td><td id="Wednesday-10:00-12:00"></td><td id="Thursday-10:00-12:00"></td></tr>
+                <tr><td class="time-col">12:00-13:00</td><td colspan="4" class="lunch-break">LUNCH BREAK</td><td class="static-cell">REST</td></tr>
+                <tr><td class="time-col">13:00-15:00</td><td id="Monday-13:00-15:00"></td><td id="Tuesday-13:00-15:00"></td><td id="Wednesday-13:00-15:00"></td><td id="Thursday-13:00-15:00"></td><td rowspan="2" class="static-cell">COMMUNITY SERVICE<br>& EXTRACURRICULAR</td></tr>
+                <tr><td class="time-col">15:00-17:00</td><td id="Monday-15:00-17:00"></td><td id="Tuesday-15:00-17:00"></td><td id="Wednesday-15:00-17:00"></td><td id="Thursday-15:00-17:00"></td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="export-btns">
+        <button onclick="downloadPNG('gridSnapshotArea', 'Weekly_Grid.png')" class="btn" style="background:#e67e22">📷 Save Grid PNG</button>
+        <button onclick="downloadPNG('listSnapshotArea', 'Detail_List.png')" class="btn" style="background:#e67e22">📷 Save List PNG</button>
+        <button onclick="downloadExcel()" class="btn" style="background:#27ae60">📥 Export Excel</button>
+        <button onclick="clearAllData()" class="btn" style="background:var(--warning)">🗑 Wipe All Data</button>
+    </div>
+</div>
+
+<script>
+    let courses = [];
+    const STORAGE_KEY = 'uni_scheduler_data'; // Matches your old version to keep data
+
+    function getInitials(name) {
+        if (!name) return "??";
+        const capitals = name.match(/[A-Z]/g); 
+        return capitals ? capitals.join('') : name[0].toUpperCase();
+    }
+
+    function loadFromStorage() {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) { courses = JSON.parse(saved); renderUI(); }
+    }
+
+    function saveToStorage() {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(courses));
+        const s = document.getElementById('saveStatus');
+        s.style.display = 'inline';
+        setTimeout(() => s.style.display = 'none', 2000);
+    }
+
+    function clearAllData() {
+        if(confirm("This will permanently delete your entire list. Proceed?")) {
+            courses = []; localStorage.removeItem(STORAGE_KEY); renderUI();
+        }
+    }
+
+    function saveClass() {
+        const id = document.getElementById('edit-id').value || Date.now().toString();
+        const name = document.getElementById('className').value.trim();
+        const lecturer = document.getElementById('lecturer').value.trim();
+        const room = document.getElementById('room').value.trim();
+        const slot = document.getElementById('timeSlot').value;
+        const progSel = document.getElementById('program');
+        const programs = Array.from(progSel.selectedOptions).map(o => o.value);
+        
+        const days = [document.getElementById('day1').value];
+        if (document.getElementById('day2').value !== "None") days.push(document.getElementById('day2').value);
+
+        if (!name || !lecturer || !room || programs.length === 0) {
+            return alert("Please fill in all details.");
+        }
+
+        // --- ROOM & LECTURER CONFLICT FILTER ---
+        const conflict = courses.find(ex => {
+            if (ex.id === id) return false; // Ignore self when editing
+            const sameTime = ex.slot === slot;
+            const sameDay = days.some(d => ex.days.includes(d));
+
+            if (sameTime && sameDay) {
+                if (ex.room.toLowerCase() === room.toLowerCase()) {
+                    alert(`CONFLICT: Room ${room} is already used by "${ex.name}".`);
+                    return true;
+                }
+                if (ex.lecturer.toLowerCase() === lecturer.toLowerCase()) {
+                    alert(`CONFLICT: ${lecturer} is already teaching "${ex.name}" at this time.`);
+                    return true;
+                }
+            }
+            return false;
+        });
+
+        if (conflict) return; 
+
+        const data = { id, name, lecturer, initials: getInitials(lecturer), programs, room, days, slot };
+        const idx = courses.findIndex(c => c.id === id);
+        if (idx > -1) courses[idx] = data; else courses.push(data);
+
+        saveToStorage(); renderUI(); clearInputs();
+    }
+
+    function renderUI() {
+        const tbody = document.querySelector('#listTable tbody');
+        tbody.innerHTML = '';
+        courses.forEach(c => {
+            tbody.innerHTML += `<tr>
+                <td><strong>${c.name}</strong></td><td>${c.lecturer}</td>
+                <td style="font-weight:bold">${c.initials}</td><td>${c.programs.join(', ')}</td>
+                <td>${c.room}</td><td>${c.days.join('/')}</td><td>${c.slot}</td>
+                <td class="no-snapshot">
+                    <button class="btn" style="background:#f39c12; padding:4px 8px; font-size:0.7rem;" onclick="editClass('${c.id}')">Edit</button>
+                    <button class="btn" style="background:var(--warning); padding:4px 8px; font-size:0.7rem;" onclick="deleteClass('${c.id}')">Del</button>
+                </td>
+            </tr>`;
+        });
+
+        document.querySelectorAll('#calendarGrid td:not(.time-col):not(.lunch-break):not(.static-cell)').forEach(c => c.innerHTML = '');
+        courses.forEach(c => {
+            c.days.forEach(day => {
+                const cell = document.getElementById(`${day}-${c.slot}`);
+                if (cell) {
+                    cell.innerHTML += `<div class="class-entry">
+                        <div class="program-tag">${c.programs.join(' + ')}</div>
+                        <div style="font-weight:bold; margin-bottom:2px;">${c.name}</div>
+                        <div>Room: ${c.room}</div>
+                        <div class="initials-badge">${c.initials}</div>
+                    </div>`;
+                }
+            });
+        });
+    }
+
+    function editClass(id) {
+        const c = courses.find(course => course.id === id);
+        document.getElementById('edit-id').value = c.id;
+        document.getElementById('className').value = c.name;
+        document.getElementById('lecturer').value = c.lecturer;
+        document.getElementById('room').value = c.room;
+        document.getElementById('timeSlot').value = c.slot;
+        document.getElementById('day1').value = c.days[0];
+        document.getElementById('day2').value = c.days[1] || "None";
+        const ps = document.getElementById('program');
+        Array.from(ps.options).forEach(o => o.selected = c.programs.includes(o.value));
+        
+        document.getElementById('add-btn').style.display = 'none';
+        document.getElementById('update-btn').style.display = 'block';
+        document.getElementById('cancel-btn').style.display = 'block';
+        window.scrollTo(0,0);
+    }
+
+    function deleteClass(id) {
+        if(confirm("Remove this class?")) { courses = courses.filter(c => c.id !== id); saveToStorage(); renderUI(); }
+    }
+
+    function clearInputs() {
+        document.getElementById('edit-id').value = '';
+        document.getElementById('className').value = '';
+        document.getElementById('lecturer').value = '';
+        document.getElementById('room').value = '';
+        document.getElementById('program').selectedIndex = -1;
+        document.getElementById('add-btn').style.display = 'block';
+        document.getElementById('update-btn').style.display = 'none';
+        document.getElementById('cancel-btn').style.display = 'none';
+    }
+
+    async function downloadPNG(containerId, fileName) {
+        const area = document.getElementById(containerId);
+        const hide = area.querySelectorAll('.no-snapshot');
+        hide.forEach(el => el.style.visibility = 'hidden');
+        
+        const canv = await html2canvas(area, { scale: 2 });
+        const link = document.createElement('a');
+        link.href = canv.toDataURL();
+        link.download = fileName;
+        link.click();
+        
+        hide.forEach(el => el.style.visibility = 'visible');
+    }
+
+    function downloadExcel() {
+        const ws = XLSX.utils.json_to_sheet(courses);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Master_Schedule");
+        XLSX.writeFile(wb, "University_Schedule.xlsx");
+    }
+</script>
+</body>
+</html>
